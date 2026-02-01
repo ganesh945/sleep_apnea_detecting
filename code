@@ -1,0 +1,98 @@
+!pip install rarfile
+
+import os
+import rarfile
+import tensorflow as tf
+from tensorflow.keras.preprocessing.image import ImageDataGenerator
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Conv2D, MaxPooling2D, Flatten, Dense, Dropout
+from tensorflow.keras.optimizers import Adam
+import numpy as np
+import matplotlib.pyplot as plt
+import cv2
+
+
+RAR_FILE = "Binary_Classification_Apnea.rar"
+EXTRACT_FOLDER = "dataset"
+
+if not os.path.exists(EXTRACT_FOLDER):
+    print("Extracting RAR file...")
+    with rarfile.RarFile(RAR_FILE) as rf:
+        rf.extractall(EXTRACT_FOLDER)
+    print("Extraction complete!")
+else:
+    print("RAR already extracted")
+
+DATASET_PATH = EXTRACT_FOLDER
+IMG_SIZE = (224, 224)
+BATCH_SIZE = 16
+EPOCHS = 10
+
+datagen = ImageDataGenerator(rescale=1/255, validation_split=0.2)
+
+train_data = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="binary",
+    subset="training"
+)
+
+val_data = datagen.flow_from_directory(
+    DATASET_PATH,
+    target_size=IMG_SIZE,
+    batch_size=BATCH_SIZE,
+    class_mode="binary",
+    subset="validation"
+)
+
+print("\nClass mapping:", train_data.class_indices)
+
+model = Sequential([
+    Conv2D(32, (3,3), activation="relu", input_shape=(224, 224, 3)),
+    MaxPooling2D(),
+    Conv2D(64, (3,3), activation="relu"),
+    MaxPooling2D(),
+    Conv2D(128, (3,3), activation="relu"),
+    MaxPooling2D(),
+    Flatten(),
+    Dense(128, activation="relu"),
+    Dropout(0.4),
+    Dense(1, activation="sigmoid")
+])
+
+model.compile(
+    loss="binary_crossentropy",
+    optimizer=Adam(0.0001),
+    metrics=["accuracy"]
+)
+
+model.summary()
+
+history = model.fit(
+    train_data,
+    validation_data=val_data,
+    epochs=EPOCHS
+)
+
+model.save("sleep_apnea_cnn.h5")
+print("\nModel saved as sleep_apnea_cnn.h5")
+
+plt.plot(history.history["accuracy"], label="train acc")
+plt.plot(history.history["val_accuracy"], label="val acc")
+plt.legend()
+plt.title("Training Accuracy")
+plt.show()
+
+def predict_image(img_path):
+    img = cv2.imread(img_path)
+    img = cv2.resize(img, IMG_SIZE)
+    img = img / 255.0
+    img = np.expand_dims(img, axis=0)
+    pred = model.predict(img)[0][0]
+    print("\nPrediction value:", pred)
+
+    if pred > 0.5:
+        print(">>> APNEA DETECTED")
+    else:
+        print(">>> NORMAL")
